@@ -1,6 +1,6 @@
 {
     "name": "maiscraft/graphql",
-    "description": "MaisCraft GraphQL Core Engine - Framework-agnostic GraphQL implementation with annotations, caching, middleware, and security",
+    "description": "PHP 8 Attribute + Reflection driven GraphQL Schema auto-generation engine. Framework-agnostic, with strategy pattern type conversion and container DI.",
     "type": "library",
     "license": "MIT",
     "version": "1.0.0",
@@ -31,14 +31,23 @@
     },
     "keywords": [
         "graphql",
-        "cms",
+        "php8",
+        "attribute",
+        "reflection",
+        "schema",
         "annotation",
-        "cache",
+        "enum",
         "middleware",
-        "security"
+        "psr-11"
     ],
+    "homepage": "https://github.com/mslbit/graphql",
     "support": {
-        "issues": "https://github.com/maiscraft/graphql/issues",
-        "source": "https://github.com/maiscraft/graphql"
+        "issues": "https://github.com/mslbit/graphql/issues",
+        "source": "https://github.com/mslbit/graphql"
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true,
+    "config": {
+        "sort-packages": true
     }
 }
