@@ -5,6 +5,10 @@ declare(strict_types=1);
 namespace Maiscraft\GraphQL\Engine;
 
 use GraphQL\Type\Schema;
+
+use Psr\Http\Message\RequestInterface as PsrRequestInterface;
+use Psr\Http\Message\ResponseInterface as PsrResponseInterface;
+use Psr\Http\Message\StreamInterface;
 use Maiscraft\GraphQL\Contract\ContainerInterface;
 use Maiscraft\GraphQL\Default\InMemoryCache;
 use Maiscraft\GraphQL\Default\SimpleContainer;
@@ -16,7 +20,7 @@ use Maiscraft\GraphQL\DefaultFieldResolver;
 use Maiscraft\GraphQL\Driver\Driver;
 use Maiscraft\GraphQL\Driver\ClassScanner;
 
-use Maiscraft\GraphQL\Error\ErrorHandler;
+
 use Maiscraft\GraphQL\Executor\Executor;
 use Maiscraft\GraphQL\Contract\EventDispatcherInterface;
 use Maiscraft\GraphQL\Contract\LoggerInterface;
@@ -36,11 +40,11 @@ use Maiscraft\GraphQL\Middleware\Builtins\ValidationMiddleware;/**
  * 3. 构建两级中间件管道：
  *    - 查询级管道（Logging → RateLimit → Validation → Cache → 应用层 → 注解发现层）
  *    - 字段级管道（Security → Validation → Cache → 应用层字段中间件）
- * 4. 对外暴露 `execute()` 方法执行 GraphQL 查询
+ * 4. 对外暴露 `handleRequest()` 方法处理 GraphQL HTTP 请求
  *
  * 生命周期：
  * - 构造函数完成全部初始化（一次性，不可重复）
- * - 构造完成后，Schema 和中间件管道即固定，`execute()` 可反复调用
+ * - 构造完成后，Schema 和中间件管道即固定，`handleRequest()` 可反复调用
  *
  * 两级中间件架构：
  * ```
@@ -62,13 +66,14 @@ use Maiscraft\GraphQL\Middleware\Builtins\ValidationMiddleware;/**
  *
  * $engine = new GraphQLEngine($config);
  *
- * // 3. 执行查询
- * $result = $engine->execute(
- *     query: '{ users { items { id name } } }',
- *     variables: [],
- *     context: $currentUser
+ * // 3. 处理 HTTP 请求
+ * $response = $engine->handleRequest(
+ *     request: $psrRequest,
+ *     context: $currentUser,
+ *     response: $psrResponse,
+ *     stream: $stream
  * );
- * // $result = ['data' => ['users' => ['items' => [...]]]]
+ * // $response = PSR-7 Response with GraphQL JSON body
  * ```
  *
  * @see EngineConfig 引擎配置
@@ -93,9 +98,6 @@ class GraphQLEngine
 
     /** 查询级中间件管道（Logging → RateLimit → Validation → Cache → 应用层 → 注解发现层） */
     private MiddlewarePipeline $middlewarePipeline;
-
-    /** 错误处理器，将异常转换为 GraphQL 规范的错误数组 */
-    private ErrorHandler $errorHandler;
 
     /** 日志接口 */
     private LoggerInterface $logger;
@@ -134,10 +136,9 @@ class GraphQLEngine
         $this->config = $config;
         $this->container = $config->container ?? new SimpleContainer();
 
-        // --- 2. 初始化日志、事件分发器、错误处理器 ---
+        // --- 2. 初始化日志、事件分发器 ---
         $this->logger = $config->logger ?? new NullLogger();
         $this->eventDispatcher = $config->eventDispatcher ?? new SimpleEventDispatcher();
-        $this->errorHandler = new ErrorHandler($this->logger);
 
         // --- 3. 扫描注解发现中间件（必须在管道构建前，因为管道需要包含已发现的中间件） ---
         $this->discoverMiddlewares();
@@ -156,6 +157,7 @@ class GraphQLEngine
 
         // --- 7. 创建执行器 ---
         $this->executor = $this->initExecutor();
+
     }
 
     /**
@@ -260,7 +262,7 @@ class GraphQLEngine
      * 构建 Executor —— 创建查询执行器
      *
      * Executor 封装了 webonyx/graphql-php 的 StandardServer，
-     * 并集成中间件管道、错误处理器、查询深度/复杂度限制。
+     * 并集成中间件管道、事件派发、查询深度/复杂度限制。
      *
      * @return Executor 配置完成的执行器
      */
@@ -269,9 +271,7 @@ class GraphQLEngine
         return new Executor(
             schema: $this->schema,
             middlewarePipeline: $this->middlewarePipeline,
-            logger: $this->logger,
             eventDispatcher: $this->eventDispatcher,
-            errorHandler: $this->errorHandler,
             debug: $this->config->debug,
             maxQueryDepth: $this->config->maxQueryDepth,
             maxQueryComplexity: $this->config->maxQueryComplexity,
@@ -280,51 +280,33 @@ class GraphQLEngine
     }
 
     /**
-     * 执行 GraphQL 查询 —— 引擎对外的主入口
+
+     * 处理 GraphQL HTTP 请求 —— 委托给 Executor::executePsr()
      *
-     * 工作流程：
-     * 1. 调用 `Executor::execute()`，传入查询字符串、变量、上下文
-     * 2. Executor 内部依次执行查询级中间件 → webonyx 执行器 → 字段级中间件 → Resolver
-     * 3. 将 `ExecutionResult` 转换为数组返回
+     * Executor 内部用 StandardServer::processPsrRequest() 完成：
+     * 1. Helper::parsePsrRequest() 解析 PSR-7 请求（自动检测 batching）
+     * 2. executeRequest() 执行（单操作或批量，共享 promise queue）
+     * 3. Helper::toPsrResponse() 将结果 JSON 写入 Stream，返回 PSR-7 Response
      *
-     * 返回格式遵循 GraphQL 规范：
-     * ```php
-     * // 成功
-     * ['data' => ['users' => ['items' => [...]]]]
+     * 事件派发由 EventDispatchingPromiseAdapter 自动处理：
+     * - BeforeExecuteEvent 在 setContext callable 中派发
+     * - AfterExecuteEvent / ErrorEvent 在 PromiseAdapter::wait() 中派发
      *
-     * // 部分错误
-     * ['data' => ['users' => null], 'errors' => [['message' => '...', ...]]]
-     *
-     * // 完全失败
-     * ['data' => null, 'errors' => [['message' => '...', ...]]]
-     * ```
-     *
-     * @param string $query GraphQL 查询字符串（SDL 语法）
-     * @param array $variables 查询变量，对应 query 中的 $variable 声明
-     * @param string|null $operationName 操作名称（一个 query 字符串含多个操作时需指定）
-     * @param mixed $context 执行上下文，会传递到每个 resolver 的第三个参数 `$context`
-     *                        通常传入当前用户对象、请求信息等
-     * @return array GraphQL 规范格式的响应数组
-     *
-     * 示例：
-     * ```php
-     * $result = $engine->execute(
-     *     query: 'query GetUser($id: ID!) { user(id: $id) { id name email } }',
-     *     variables: ['id' => 42],
-     *     context: $authenticatedUser
-     * );
-     * ```
+     * @param PsrRequestInterface $request PSR-7 HTTP 请求
+     * @param mixed $context 执行上下文（auth_user_id、token 等）
+     * @param PsrResponseInterface|null $response PSR-7 Response 模板
+     * @param StreamInterface|null $stream 可写流（webonyx 将 JSON 写入此流）
+     * @return PsrResponseInterface 包含 GraphQL 响应 JSON 的 PSR-7 Response
      */
-    public function execute(string $query, array $variables = [], ?string $operationName = null, mixed $context = null): array
-    {
-        return $this->executor->execute(
-            query: $query,
-            rootValue: null,
-            context: $context,
-            variables: $variables,
-            operationName: $operationName
-        )->toArray($this->config->debug);
+    public function handleRequest(
+        PsrRequestInterface $request,
+        mixed $context = null,
+        ?PsrResponseInterface $response = null,
+        ?StreamInterface $stream = null
+    ): PsrResponseInterface {
+        return $this->executor->executePsr($request, $context, $response, $stream);
     }
+
 
     /**
      * 获取构建完成的 Schema 实例
