@@ -372,11 +372,12 @@ class GraphQLEngine
         $pipeline = new FieldMiddlewarePipeline($this->logger);
 
         // --- Security 中间件：认证 + RBAC ---
-        // 从容器获取 GuardInterface 实现（如 GraphQLGuard），未注册则传 null（跳过认证）
-        $guard = $this->container->has(\Maiscraft\GraphQL\Contract\GuardInterface::class)
-            ? $this->container->get(\Maiscraft\GraphQL\Contract\GuardInterface::class)
-            : null;
-        $pipeline->add(new \Maiscraft\GraphQL\Middleware\Builtins\FieldSecurityMiddleware($guard));
+        // 从容器获取 AuthManagerInterface + AuthContextInterface 实现，未注册则传 null（跳过认证）
+         
+        $fieldSecurity = $this->getContainer()->has(\Maiscraft\GraphQL\Middleware\FieldSecurityMiddlewareInterface::class) 
+             ? $this->getContainer()->get(\Maiscraft\GraphQL\Middleware\FieldSecurityMiddlewareInterface::class)
+             : new \Maiscraft\GraphQL\Middleware\FieldSecurityMiddleware($this->container);
+        $pipeline->add($fieldSecurity);
 
 
         // --- Cache 中间件：字段结果缓存 ---

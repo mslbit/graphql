@@ -6,13 +6,13 @@ namespace Maiscraft\GraphQL\Executor;
 
 use GraphQL\Type\Schema;
 use Maiscraft\GraphQL\Annotation\Annotation;
-use Maiscraft\GraphQL\Contract\GuardInterface;
+
 
 /**
  * 查询级执行上下文 —— 包含 GraphQL 查询执行所需的所有信息
  *
  * 在 Executor::execute() 中创建，传递给查询级中间件管道。
- * 中间件可以读取/修改上下文中的信息（如设置 Guard、修改 args 等）。
+ * 中间件可以读取/修改上下文中的信息（如修改 args 等）。
  *
  * @see \Maiscraft\GraphQL\Executor\Executor 创建此上下文的执行器
  * @see \Maiscraft\GraphQL\Middleware\MiddlewareInterface 消费此上下文的中间件
@@ -43,8 +43,6 @@ class ExecutionContext
     /** 字段级注解集合（注解类名 => 注解实例） */
     private array $annotations = [];
 
-    /** 安全守卫（GuardInterface 实例） */
-    private ?GuardInterface $guard = null;
 
     /** 解析器 */
     private $resolver = null;
@@ -189,22 +187,7 @@ class ExecutionContext
     }
 
     /**
-     * 获取安全守卫
-     */
-    public function getGuard(): ?GuardInterface
-    {
-        return $this->guard;
-    }
 
-    /**
-     * 设置安全守卫
-     */
-    public function setGuard(GuardInterface $guard): void
-    {
-        $this->guard = $guard;
-    }
-
-    /**
      * 获取解析器
      */
     public function getResolver(): mixed

@@ -6,11 +6,13 @@ namespace Maiscraft\GraphQL\Resolver;
 
 use Maiscraft\GraphQL\Annotation\Annotation;
 use Maiscraft\GraphQL\Annotation\Arg;
+use Maiscraft\GraphQL\Annotation\AuthManager;
 use Maiscraft\GraphQL\Annotation\Cache;
 use Maiscraft\GraphQL\Annotation\Guard;
 use Maiscraft\GraphQL\Annotation\Mutation;
 use Maiscraft\GraphQL\Annotation\Permission;
 use Maiscraft\GraphQL\Annotation\Query;
+use Maiscraft\GraphQL\Contract\AuthResolverInterface;
 use Maiscraft\GraphQL\Executor\FieldExecutionContext;
 use Maiscraft\GraphQL\Executor\FieldMiddlewarePipeline;
 
@@ -91,34 +93,47 @@ class MiddlewareDecorator
         }
 
         $finalGuard = $methodGuard ?? $classGuard;
+        if ($finalGuard === null && is_subclass_of($resolverClass, AuthResolverInterface::class)) {
+            $finalGuard = new Guard();
+        }
         if ($finalGuard !== null) {
             $annotations[Guard::class] = $finalGuard;
         }
 
+        foreach ($reflClass->getAttributes(AuthManager::class) as $attr) {
+            $annotations[AuthManager::class] = $attr->newInstance();
+            break;
+        }
+
         $classPermissions = [];
+        $classPolicy = null;
         $hasClassPermission = false;
         foreach ($reflClass->getAttributes(Permission::class) as $attr) {
             $p = $attr->newInstance();
-            $classPermissions = array_merge($classPermissions, $p->permissions);
+            $classPermissions = array_merge($classPermissions, $p->args);
+            $classPolicy = $p->policy;
             $hasClassPermission = true;
             break;
         }
 
         $methodPermissions = [];
+        $methodPolicy = null;
         $hasMethodPermission = false;
         foreach ($reflMethod->getAttributes(Permission::class) as $attr) {
             $p = $attr->newInstance();
-            $methodPermissions = array_merge($methodPermissions, $p->permissions);
+            $methodPermissions = array_merge($methodPermissions, $p->args);
+            $methodPolicy = $p->policy;
             $hasMethodPermission = true;
             break;
         }
 
         if ($hasClassPermission || $hasMethodPermission) {
             $merged = array_values(array_unique(array_merge($classPermissions, $methodPermissions)));
-            $annotations[Permission::class] = new Permission($merged);
+            $policy = $methodPolicy ?? $classPolicy;
+            $annotations[Permission::class] = new Permission($merged, $policy);
         }
 
-        $structural = [Query::class, Mutation::class, Arg::class, Guard::class, Permission::class];
+        $structural = [Query::class, Mutation::class, Arg::class, Guard::class, Permission::class, AuthManager::class];
         foreach ($reflMethod->getAttributes() as $attr) {
             $attrClass = $attr->getName();
             if (in_array($attrClass, $structural, true)) {

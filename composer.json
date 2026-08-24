@@ -12,6 +12,7 @@
     ],
     "require": {
         "php": "^8.2",
+        "maiscraft/core": "dev-main",
         "psr/container": "^2.0",
         "webonyx/graphql-php": "^15.0"
     },
