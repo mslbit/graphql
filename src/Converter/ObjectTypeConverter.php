@@ -90,21 +90,70 @@ class ObjectTypeConverter implements TypeConverterInterface
             );
         }
 
-        $typeName = ($annotation?->name) ?: $reflection->getShortName();
-
-        $config = [
-            'name' => $typeName,
-            'description' => $annotation?->description,
-            'fields' => fn() => $this->collectOutputFields($className, $typeResolver),
-        ];
-
-        // 自动检测并关联 GraphQL Interface
+        $baseName = ($annotation?->name) ?: $reflection->getShortName();
+        $views = $this->detectViewsFromReflection($className);
         $interfaces = $this->collectInterfaces($reflection, $typeResolver);
-        if (!empty($interfaces)) {
-            $config['interfaces'] = fn() => $interfaces;
+
+        if (empty($views)) {
+            $config = [
+                'name' => $baseName,
+                'description' => $annotation?->description,
+                'fields' => fn() => $this->collectOutputFieldsForView($className, $typeResolver, null),
+            ];
+            if (!empty($interfaces)) {
+                $config['interfaces'] = fn() => $interfaces;
+            }
+            return new ObjectType($config);
         }
 
-        return new ObjectType($config);
+        $firstType = null;
+        foreach ($views as $view) {
+            $viewName = $baseName . ucfirst($view);
+            $config = [
+                'name' => $viewName,
+                'description' => $annotation?->description,
+                'fields' => fn() => $this->collectOutputFieldsForView($className, $typeResolver, $view),
+            ];
+            if (!empty($interfaces)) {
+                $config['interfaces'] = fn() => $interfaces;
+            }
+            $viewType = new ObjectType($config);
+            $typeResolver->getTypeRegistry()->set($viewName, fn() => $viewType);
+            if ($firstType === null) {
+                $firstType = $viewType;
+            }
+        }
+
+        return $firstType;
+    }
+
+    private function detectViewsFromReflection(string $className): array
+    {
+        $reflection = new \ReflectionClass($className);
+        $views = [];
+
+        foreach ($this->getConstructorParams($reflection) as $param) {
+            $fieldAnnotation = $this->inspector->readParamFieldAnnotation($param);
+            foreach ($fieldAnnotation?->view ?? [] as $view) {
+                $views[$view] = true;
+            }
+        }
+
+        foreach ($reflection->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
+            $fieldAnnotation = $this->inspector->readFieldAnnotation($method);
+            foreach ($fieldAnnotation?->view ?? [] as $view) {
+                $views[$view] = true;
+            }
+        }
+
+        foreach ($reflection->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
+            $fieldAnnotation = $this->inspector->readFieldAnnotation($property);
+            foreach ($fieldAnnotation?->view ?? [] as $view) {
+                $views[$view] = true;
+            }
+        }
+
+        return array_keys($views);
     }
 
     /**
@@ -148,7 +197,7 @@ class ObjectTypeConverter implements TypeConverterInterface
      * @param TypeResolver $typeResolver 类型解析器
      * @return array<string, array> 字段名 => 字段配置
      */
-    private function collectOutputFields(string $className, TypeResolver $typeResolver): array
+    private function collectOutputFieldsForView(string $className, TypeResolver $typeResolver, ?string $view): array
     {
         $fields = [];
         $reflection = new \ReflectionClass($className);
@@ -156,7 +205,10 @@ class ObjectTypeConverter implements TypeConverterInterface
 
         foreach ($this->getConstructorParams($reflection) as $param) {
             $fieldAnnotation = $this->inspector->readParamFieldAnnotation($param);
-            if ($fieldAnnotation?->hidden) {
+            if ($fieldAnnotation?->hidden || $fieldAnnotation?->writeonly) {
+                continue;
+            }
+            if (!$this->fieldMatchesView($fieldAnnotation?->view ?? [], $view)) {
                 continue;
             }
 
@@ -185,6 +237,12 @@ class ObjectTypeConverter implements TypeConverterInterface
             }
 
             $fieldAnnotation = $this->inspector->readFieldAnnotation($method);
+            if ($fieldAnnotation?->writeonly) {
+                continue;
+            }
+            if (!$this->fieldMatchesView($fieldAnnotation?->view ?? [], $view)) {
+                continue;
+            }
             $fieldName = $fieldAnnotation?->name ?: $fieldName;
 
             $fields[$fieldName] = $this->buildFieldConfig(
@@ -206,6 +264,12 @@ class ObjectTypeConverter implements TypeConverterInterface
             }
 
             $fieldAnnotation = $this->inspector->readFieldAnnotation($property);
+            if ($fieldAnnotation?->writeonly) {
+                continue;
+            }
+            if (!$this->fieldMatchesView($fieldAnnotation?->view ?? [], $view)) {
+                continue;
+            }
             $fieldName = $fieldAnnotation?->name ?: $fieldName;
 
             $fields[$fieldName] = $this->buildFieldConfig(
@@ -217,6 +281,17 @@ class ObjectTypeConverter implements TypeConverterInterface
         }
 
         return $fields;
+    }
+
+    private function fieldMatchesView(array $fieldViews, ?string $targetView): bool
+    {
+        if (empty($fieldViews)) {
+            return true;
+        }
+        if ($targetView === null) {
+            return false;
+        }
+        return in_array($targetView, $fieldViews, true);
     }
 
     /**

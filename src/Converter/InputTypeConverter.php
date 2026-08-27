@@ -97,7 +97,7 @@ class InputTypeConverter implements TypeConverterInterface
 
         foreach ($this->getConstructorParams($reflection) as $param) {
             $fieldAnnotation = $this->inspector->readParamFieldAnnotation($param);
-            if ($fieldAnnotation?->hidden) {
+            if ($fieldAnnotation?->hidden || $fieldAnnotation?->readonly) {
                 continue;
             }
 
@@ -135,12 +135,15 @@ class InputTypeConverter implements TypeConverterInterface
                 continue;
             }
 
+            $fieldAnnotation = $this->inspector->readFieldAnnotation($property);
+            if ($fieldAnnotation?->readonly) {
+                continue;
+            }
+
             $inputAnnotation = $this->inspector->readInputAnnotation($property);
             if ($inputAnnotation?->exclude) {
                 continue;
             }
-
-            $fieldAnnotation = $this->inspector->readFieldAnnotation($property);
 
             $fieldDef = [
                 'type' => $this->mapInputFieldType($property->getType(), $fieldAnnotation, $typeMapper, $typeResolver, $fieldName),
@@ -192,6 +195,11 @@ class InputTypeConverter implements TypeConverterInterface
                 continue;
             }
 
+            $fieldAnnotation = $this->inspector->readFieldAnnotation($method);
+            if ($fieldAnnotation?->readonly) {
+                continue;
+            }
+
             $inputAnnotation = $this->inspector->readInputAnnotation($method);
             if ($inputAnnotation?->exclude) {
                 continue;
@@ -202,7 +210,6 @@ class InputTypeConverter implements TypeConverterInterface
                 continue;
             }
 
-            $fieldAnnotation = $this->inspector->readFieldAnnotation($method);
             $fieldName = $fieldAnnotation?->name ?: $this->camelToSnake(lcfirst($name));
 
             $parameters = $method->getParameters();
