@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Maiscraft\GraphQL\Director;
 
+use GraphQL\Type\Definition\CustomScalarType;
 use GraphQL\Type\Schema;
 use Maiscraft\GraphQL\Collector\ResolverCollector;
 use Maiscraft\GraphQL\Collector\RootFieldCollector;
@@ -78,11 +79,18 @@ class SchemaDirector
             $typeRegistry->set(SchemaConstants::MUTATION_TYPE, static fn() => $mutationType);
         }
 
+        $scalarOverrides = [];
+        $idType = $typeRegistry->get('ID');
+        if ($idType instanceof CustomScalarType) {
+            $scalarOverrides['ID'] = $idType;
+        }
+
         return new Schema([
             'query' => fn() => $typeRegistry->get(SchemaConstants::QUERY_TYPE),
             'mutation' => $mutationType !== null ? fn() => $typeRegistry->get(SchemaConstants::MUTATION_TYPE) : null,
             'typeLoader' => fn(string $name) => $typeRegistry->get($name),
             'directives' => GraphQLDirectives::all(),
+            'scalarOverrides' => $scalarOverrides,
         ]);
     }
 }

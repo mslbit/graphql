@@ -337,7 +337,7 @@ class PhpTypeMapper
             'int' => Type::int(),
             'float' => Type::float(),
             'boolean' => Type::boolean(),
-            'id' => Type::id(),
+            'id' => $this->typeRegistry()->get('ID') ?? Type::id(),
             'json' => $this->typeRegistry()->get('JSON') ?? Type::string(),
             default => null,
         };

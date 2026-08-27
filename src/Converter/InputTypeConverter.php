@@ -107,7 +107,7 @@ class InputTypeConverter implements TypeConverterInterface
             }
 
             $fieldName = $fieldAnnotation?->name ?: $param->getName();
-            $gqlType = $this->mapInputFieldType($param->getType(), $fieldAnnotation, $typeMapper, $typeResolver);
+            $gqlType = $this->mapInputFieldType($param->getType(), $fieldAnnotation, $typeMapper, $typeResolver, $fieldName);
 
             $fields[$fieldName] = [
                 'type' => $gqlType,
@@ -143,7 +143,7 @@ class InputTypeConverter implements TypeConverterInterface
             $fieldAnnotation = $this->inspector->readFieldAnnotation($property);
 
             $fieldDef = [
-                'type' => $this->mapInputFieldType($property->getType(), $fieldAnnotation, $typeMapper, $typeResolver),
+                'type' => $this->mapInputFieldType($property->getType(), $fieldAnnotation, $typeMapper, $typeResolver, $fieldName),
                 'description' => $fieldAnnotation?->description,
             ];
 
@@ -211,7 +211,7 @@ class InputTypeConverter implements TypeConverterInterface
             }
 
             $firstParam = $parameters[0];
-            $gqlType = $this->mapInputFieldType($firstParam->getType(), $fieldAnnotation, $typeMapper, $typeResolver);
+            $gqlType = $this->mapInputFieldType($firstParam->getType(), $fieldAnnotation, $typeMapper, $typeResolver, $fieldName);
 
             $fields[$fieldName] = [
                 'type' => $gqlType,
@@ -243,7 +243,7 @@ class InputTypeConverter implements TypeConverterInterface
      * @param TypeResolver $typeResolver 类型解析器
      * @return Type GraphQL Type
      */
-    private function mapInputFieldType(?\ReflectionType $refType, ?Field $fieldAnnotation, PhpTypeMapper $typeMapper, TypeResolver $typeResolver): Type
+    private function mapInputFieldType(?\ReflectionType $refType, ?Field $fieldAnnotation, PhpTypeMapper $typeMapper, TypeResolver $typeResolver, string $fieldName = ''): Type
     {
         $namedType = $refType !== null ? $this->unwrapToNamedType($refType) : null;
 
@@ -266,7 +266,20 @@ class InputTypeConverter implements TypeConverterInterface
             }
         }
 
+        if ($this->isIdFieldName($fieldName, $namedType)) {
+            $nonNull = $refType !== null && !$refType->allowsNull();
+            return $typeMapper->resolve('ID' . ($nonNull ? '!' : ''));
+        }
+
         return $typeMapper->mapReturnType($refType, $fieldAnnotation);
+    }
+
+    private function isIdFieldName(string $fieldName, ?\ReflectionNamedType $namedType): bool
+    {
+        if ($namedType === null || $namedType->getName() !== 'int') {
+            return false;
+        }
+        return $fieldName === 'id';
     }
 
     /**

@@ -96,6 +96,14 @@ class InvokeBuilder
                 $paramType = $param->getType();
                 $namedType = $paramType !== null ? $invokeBuilder->unwrapToNamedType($paramType) : null;
 
+                if (!array_key_exists($argName, $args) && $namedType !== null && !$namedType->isBuiltin()) {
+                    $typeName = $namedType->getName();
+                    if ($container->has($typeName)) {
+                        $callArgs[] = $container->get($typeName);
+                        continue;
+                    }
+                }
+
                 if (array_key_exists($argName, $args)) {
                     if ($namedType !== null && $typeResolver->isRegistrable($namedType->getName())) {
                         $callArgs[] = $inputObjectFactory->create($namedType->getName(), $args[$argName]);

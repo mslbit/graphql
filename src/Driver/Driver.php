@@ -24,7 +24,7 @@ class Driver
         FieldMiddlewarePipeline $fieldPipeline
     ) {
         $this->container = $container;
-        $this->container->set(TypeRegistry::class, new TypeRegistry());
+        $this->container->set(TypeRegistry::class, new TypeRegistry($container));
         $this->container->set(TypeResolver::class, new TypeResolver($container));
         $this->container->set(PhpTypeMapper::class, new PhpTypeMapper($container));
         $this->container->set(MetadataInspector::class, new MetadataInspector());

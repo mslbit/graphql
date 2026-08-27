@@ -116,9 +116,11 @@ class ArgResolver
 
             if ($argAnnotation?->type !== null && $argAnnotation->type !== '') {
                 $this->typeRegistrationService->ensureRegisteredByTypeName($argAnnotation->type, asInput: true);
-                $gqlType = $this->typeMapper()->resolve(
-                    $argAnnotation->type . (!($paramType?->allowsNull() ?? true) ? '!' : '')
-                );
+                $typeStr = $argAnnotation->type;
+                if (!($paramType?->allowsNull() ?? true) && !str_ends_with($typeStr, '!')) {
+                    $typeStr .= '!';
+                }
+                $gqlType = $this->typeMapper()->resolve($typeStr);
             } elseif ($namedType !== null && $this->typeResolver()->isRegistrable($namedType->getName())) {
                 $className = $namedType->getName();
                 $kind = $this->typeResolver()->resolve($className);
@@ -127,6 +129,9 @@ class ArgResolver
                 $gqlType = $this->typeMapper()->resolve(
                     $typeName . (!$paramType->allowsNull() ? '!' : '')
                 );
+            } elseif ($this->isIdParameter($argName, $namedType)) {
+                $nonNull = $paramType !== null && !$paramType->allowsNull();
+                $gqlType = $this->typeMapper()->resolve('ID' . ($nonNull ? '!' : ''));
             } else {
                 $gqlType = $this->typeMapper()->mapParameterType($paramType, $argAnnotation);
             }
@@ -200,5 +205,13 @@ class ArgResolver
             return $type->getWrappedType();
         }
         return $type;
+    }
+
+    private function isIdParameter(string $argName, ?\ReflectionNamedType $namedType): bool
+    {
+        if ($namedType === null || $namedType->getName() !== 'int') {
+            return false;
+        }
+        return $argName === 'id';
     }
 }

@@ -6,6 +6,9 @@ namespace Maiscraft\GraphQL;
 
 use GraphQL\Type\Definition\InputObjectType;
 use GraphQL\Type\Definition\Type;
+use Maiscraft\GraphQL\Contract\ContainerInterface;
+use Maiscraft\GraphQL\Contract\IdCodecInterface;
+use Maiscraft\GraphQL\Type\IDScalar;
 use Maiscraft\GraphQL\Type\JsonScalar;
 use Maiscraft\GraphQL\Type\UploadScalar;
 
@@ -35,9 +38,12 @@ class TypeRegistry
     /** @var array<string, string> GraphQL 类型名/短名 => PHP 类名 */
     private array $classNameMap = [];
 
-    public function __construct()
+    private ?ContainerInterface $container = null;
+
+    public function __construct(?ContainerInterface $container = null)
     {
-        // 注册自定义标量
+        $this->container = $container;
+
         $json = new JsonScalar();
         $this->instances['JSON'] = $json;
         $this->factories['JSON'] = fn() => $json;
@@ -60,7 +66,7 @@ class TypeRegistry
             'Int' => fn() => Type::int(),
             'Float' => fn() => Type::float(),
             'Boolean' => fn() => Type::boolean(),
-            'ID' => fn() => Type::id(),
+            'ID' => fn() => $this->resolveIDScalar(),
         ];
 
         foreach ($scalars as $name => $factory) {
@@ -68,6 +74,14 @@ class TypeRegistry
                 $this->factories[$name] = $factory;
             }
         }
+    }
+
+    private function resolveIDScalar(): Type
+    {
+        if ($this->container !== null && $this->container->has(IdCodecInterface::class)) {
+            return new IDScalar($this->container->get(IdCodecInterface::class));
+        }
+        return Type::id();
     }
 
     /**

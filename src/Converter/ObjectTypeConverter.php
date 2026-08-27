@@ -162,7 +162,7 @@ class ObjectTypeConverter implements TypeConverterInterface
 
             $fieldName = $fieldAnnotation?->name ?: $param->getName();
             $fields[$fieldName] = $this->buildFieldConfig(
-                $this->mapOutputFieldType($param->getType(), $fieldAnnotation, $typeMapper, $typeResolver),
+                $this->mapOutputFieldType($param->getType(), $fieldAnnotation, $typeMapper, $typeResolver, $fieldName),
                 $fieldAnnotation?->description,
                 $this->inspector->readPrivacyAnnotation($param),
                 $param->getName()
@@ -188,7 +188,7 @@ class ObjectTypeConverter implements TypeConverterInterface
             $fieldName = $fieldAnnotation?->name ?: $fieldName;
 
             $fields[$fieldName] = $this->buildFieldConfig(
-                $this->mapOutputFieldType($method->getReturnType(), $fieldAnnotation, $typeMapper, $typeResolver),
+                $this->mapOutputFieldType($method->getReturnType(), $fieldAnnotation, $typeMapper, $typeResolver, $fieldName),
                 $fieldAnnotation?->description,
                 $this->inspector->readPrivacyAnnotation($method),
                 $methodName
@@ -209,7 +209,7 @@ class ObjectTypeConverter implements TypeConverterInterface
             $fieldName = $fieldAnnotation?->name ?: $fieldName;
 
             $fields[$fieldName] = $this->buildFieldConfig(
-                $this->mapOutputFieldType($property->getType(), $fieldAnnotation, $typeMapper, $typeResolver),
+                $this->mapOutputFieldType($property->getType(), $fieldAnnotation, $typeMapper, $typeResolver, $fieldName),
                 $fieldAnnotation?->description,
                 $this->inspector->readPrivacyAnnotation($property),
                 $property->getName()
@@ -315,7 +315,7 @@ class ObjectTypeConverter implements TypeConverterInterface
      * @param TypeResolver $typeResolver 类型解析器
      * @return Type GraphQL Type
      */
-    private function mapOutputFieldType(?\ReflectionType $refType, ?Field $fieldAnnotation, PhpTypeMapper $typeMapper, TypeResolver $typeResolver): Type
+    private function mapOutputFieldType(?\ReflectionType $refType, ?Field $fieldAnnotation, PhpTypeMapper $typeMapper, TypeResolver $typeResolver, string $fieldName = ''): Type
     {
         $namedType = $refType !== null ? $this->unwrapToNamedType($refType) : null;
 
@@ -337,9 +337,23 @@ class ObjectTypeConverter implements TypeConverterInterface
                     $typeResolver->register($className, asInput: false);
                 }
             }
+            return $typeMapper->mapReturnType($refType, $fieldAnnotation);
+        }
+
+        if ($this->isIdFieldName($fieldName, $namedType)) {
+            $nonNull = $refType !== null && !$refType->allowsNull();
+            return $typeMapper->resolve('ID' . ($nonNull ? '!' : ''));
         }
 
         return $typeMapper->mapReturnType($refType, $fieldAnnotation);
+    }
+
+    private function isIdFieldName(string $fieldName, ?\ReflectionNamedType $namedType): bool
+    {
+        if ($namedType === null || $namedType->getName() !== 'int') {
+            return false;
+        }
+        return $fieldName === 'id';
     }
 
     /**

@@ -170,7 +170,10 @@ class ResolverCollector
             $paramType = $param->getType();
             if ($paramType !== null) {
                 $namedType = $this->unwrapToNamedType($paramType);
-                if ($namedType !== null && $this->typeResolver()->isRegistrable($namedType->getName())) {
+                if ($namedType !== null
+                    && !$namedType->isBuiltin()
+                    && !interface_exists($namedType->getName())
+                    && $this->typeResolver()->isRegistrable($namedType->getName())) {
                     $this->typeResolver()->register($namedType->getName(), asInput: true);
                 }
             }

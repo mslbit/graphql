@@ -80,6 +80,25 @@ class TypeRegistrationService
                 return;
             }
             $this->typeResolver()->register($baseName, asInput: $asInput);
+            return;
+        }
+
+        if ($asInput && str_ends_with($baseName, 'Input')) {
+            $entityName = substr($baseName, 0, -5);
+            $className = $this->typeRegistry()->getClassName($entityName);
+            if ($className !== null) {
+                if ($this->inspector->isHiddenClass($className)) {
+                    return;
+                }
+                $this->typeResolver()->register($className, asInput: true);
+                return;
+            }
+            if ($this->typeResolver()->isRegistrable($entityName)) {
+                if ($this->inspector->isHiddenClass($entityName)) {
+                    return;
+                }
+                $this->typeResolver()->register($entityName, asInput: true);
+            }
         }
     }
 
